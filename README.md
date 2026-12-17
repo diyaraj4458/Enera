@@ -92,24 +92,25 @@ npm install
 ### 3. Environment Variable Setup
 Create `backend/.env` from `backend/.env.example`:
 ```env
-PORT=5000
+PORT=5005
 NODE_ENV=development
 MONGODB_URI=mongodb://127.0.0.1:27017/enera_ecommerce
 JWT_SECRET=replace_with_a_strong_random_secret_min_32_chars
 JWT_EXPIRES_IN=7d
-CLIENT_URL=http://localhost:5173
+CLIENT_URL=http://localhost:5173,http://localhost:5174
 GEMINI_API_KEY=your_google_gemini_api_key_here
 GEMINI_MODEL=gemini-2.5-flash
+ADMIN_EMAILS=yadi.raj1115@gmail.com
 ```
-*(Optional)* Create `frontend/.env` from `frontend/.env.example` if deploying to a separate domain (`VITE_API_URL=https://your-api-domain/api`). Locally, `vite.config.js` proxies `/api` directly to `http://localhost:5000`.
+*(Optional)* Create `frontend/.env` from `frontend/.env.example` if deploying to a separate domain (`VITE_API_URL=https://your-api-domain/api`). Locally, `vite.config.js` proxies `/api` directly to `http://localhost:5005`.
 
 ### 4. MongoDB & Seed Data Setup
-Ensure MongoDB is running, then run the seed script to import DummyJSON + curated Enera products and create demo accounts:
+Ensure MongoDB is running, then run the seed script to import DummyJSON + curated Enera products:
 ```bash
 cd backend
 npm run seed
 ```
-*(Use `npm run seed -- --reset` to wipe and re-seed products cleanly.)*
+*(Use `npm run seed -- --reset` to re-seed products, or `npm run seed -- --reset --fresh` to wipe all accounts, orders, carts, and wishlists as well.)*
 
 ### 5. Gemini API Setup
 1. Visit [Google AI Studio](https://aistudio.google.com/) and create an API key.
@@ -131,20 +132,20 @@ npm run dev
 cd frontend
 npm run dev
 ```
-Open `http://localhost:5173` in your browser.
+Open `http://localhost:5174` in your browser.
 
 ---
 
-## Demo & Admin Accounts
+## Admin Account Setup
 
-Created automatically by `npm run seed`:
-
-| Role | Email | Password |
-| --- | --- | --- |
-| **Admin** | `admin@enera.com` | `Admin@1234` |
-| **Shopper** | `demo@enera.com` | `Demo@1234` |
-
-Sign in as **Admin** to access the **Admin Dashboard** (`/admin`) from the top navigation bar.
+1. Add your admin email(s) to `ADMIN_EMAILS` in `backend/.env` (e.g., `ADMIN_EMAILS=yadi.raj1115@gmail.com`).
+2. Register on `/register` with that email and your chosen password — you will automatically be assigned `role: "admin"`.
+3. Alternatively, promote any existing registered user via CLI:
+   ```bash
+   cd backend
+   npm run make-admin -- user@example.com
+   ```
+4. Sign in as **Admin** to access the **Admin Command Center** (`/admin`) from the top navigation bar, including Accounts & Purchases inspection, Active Carts/Wishlists visibility, Products & Inventory, Orders, and the Live API Explorer.
 
 ---
 
@@ -179,9 +180,13 @@ Sign in as **Admin** to access the **Admin Dashboard** (`/admin`) from the top n
 - `POST /api/orders` — Create order from cart (`COD` or `TEST_CARD`), decrement stock atomically, clear cart
 - `GET /api/orders/my-orders` — List signed-in user's orders
 - `GET /api/orders/:id` — Get order details (owner or admin)
-- `GET /api/admin/dashboard` *(Admin)* — Revenue, order status breakdown, low-stock alerts
+- `PUT /api/orders/:id/cancel` — Cancel a `Pending`/`Processing` order and restore stock
+- `GET /api/admin/dashboard` *(Admin)* — Revenue, top sellers, active carts/wishlists, low-stock alerts
+- `GET /api/admin/users` *(Admin)* — List all accounts with orders, purchased items, active carts, and wishlists
+- `PUT /api/admin/users/:id/role` *(Admin)* — Update user role (`user` / `admin`)
 - `GET /api/admin/orders` *(Admin)* — List all customer orders
 - `PUT /api/admin/orders/:id` *(Admin)* — Update order fulfillment status
+- `POST /api/admin/import-external` *(Admin)* — Sync catalog products live from DummyJSON API
 
 ### AI Assistant (`/api/ai`)
 - `POST /api/ai/chat` — Send prompt + conversation history for Gemini-grounded shopping advice

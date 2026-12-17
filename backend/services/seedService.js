@@ -1,8 +1,9 @@
-import User from '../models/User.js';
+import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import Review from '../models/Review.js';
 import Cart from '../models/Cart.js';
 import Wishlist from '../models/Wishlist.js';
+import User from '../models/User.js';
 
 const USD_TO_INR = 84;
 
@@ -320,46 +321,51 @@ export const fetchDummyJsonProducts = async () => {
   }
 };
 
-export const runSeed = async ({ reset = false } = {}) => {
-  console.log('Starting Enera database seed...');
+export const syncCatalogFromExternalApi = async ({ limit = 40 } = {}) => {
+  const externalProducts = await fetchDummyJsonProducts();
+  const combinedCatalog = [...CURATED_ESSENTIALS, ...externalProducts.slice(0, limit)];
 
-  // 1. Seed Admin & Demo User
-  let adminUser = await User.findOne({ email: 'admin@enera.com' });
-  if (!adminUser) {
-    adminUser = await User.create({
-      name: 'Enera Admin',
-      email: 'admin@enera.com',
-      password: 'Admin@1234',
-      role: 'admin',
-      phone: '+91 9876543210',
-      address: {
-        street: '100 Enera Commerce Park',
-        city: 'Bengaluru',
-        state: 'Karnataka',
-        postalCode: '560001',
-        country: 'India',
-      },
-    });
-    console.log('Created admin account: admin@enera.com / Admin@1234');
+  let insertedCount = 0;
+  let skippedCount = 0;
+  for (const item of combinedCatalog) {
+    const existing = await Product.findOne({ externalId: item.externalId });
+    if (existing) {
+      skippedCount += 1;
+      continue;
+    }
+
+    const { _rawReviews, ...productPayload } = item;
+    if (!productPayload.originalPrice && productPayload.discountPercentage > 0) {
+      productPayload.originalPrice = Math.round(
+        productPayload.price / (1 - productPayload.discountPercentage / 100)
+      );
+    }
+
+    await Product.create(productPayload);
+    insertedCount += 1;
   }
 
-  let demoUser = await User.findOne({ email: 'demo@enera.com' });
-  if (!demoUser) {
-    demoUser = await User.create({
-      name: 'Aarav Sharma',
-      email: 'demo@enera.com',
-      password: 'Demo@1234',
-      role: 'user',
-      phone: '+91 9123456789',
-      address: {
-        street: '42 Indiranagar 12th Main',
-        city: 'Bengaluru',
-        state: 'Karnataka',
-        postalCode: '560038',
-        country: 'India',
-      },
-    });
-    console.log('Created demo shopper account: demo@enera.com / Demo@1234');
+  const totalProducts = await Product.countDocuments();
+  return {
+    insertedCount,
+    skippedCount,
+    externalFetchedCount: externalProducts.length,
+    totalProducts,
+  };
+};
+
+export const runSeed = async ({ reset = false, resetAccounts = false } = {}) => {
+  console.log('Starting Enera database seed...');
+
+  if (resetAccounts) {
+    await Promise.all([
+      User.deleteMany({}),
+      Cart.deleteMany({}),
+      Wishlist.deleteMany({}),
+      Order.deleteMany({}),
+      Review.deleteMany({}),
+    ]);
+    console.log('Cleared all user accounts, carts, wishlists, orders, and reviews.');
   }
 
   if (reset) {
@@ -370,61 +376,7 @@ export const runSeed = async ({ reset = false } = {}) => {
     console.log('Cleared existing products, reviews, carts, and wishlists.');
   }
 
-  // 2. Fetch external DummyJSON catalog + merge curated essentials
-  const externalProducts = await fetchDummyJsonProducts();
-  const combinedCatalog = [...CURATED_ESSENTIALS, ...externalProducts];
-
-  let insertedCount = 0;
-  for (const item of combinedCatalog) {
-    const existing = await Product.findOne({ externalId: item.externalId });
-    if (existing) continue;
-
-    const { _rawReviews, ...productPayload } = item;
-    if (!productPayload.originalPrice && productPayload.discountPercentage > 0) {
-      productPayload.originalPrice = Math.round(
-        productPayload.price / (1 - productPayload.discountPercentage / 100)
-      );
-    }
-
-    const createdProduct = await Product.create(productPayload);
-    insertedCount += 1;
-
-    // Seed an initial review on curated/popular items
-    if (_rawReviews && _rawReviews.length > 0) {
-      const firstRev = _rawReviews[0];
-      try {
-        await Review.create({
-          product: createdProduct._id,
-          user: demoUser._id,
-          userName: firstRev.reviewerName || demoUser.name,
-          rating: Math.min(5, Math.max(1, Math.round(firstRev.rating || 4))),
-          title: 'Verified Purchase',
-          comment: firstRev.comment || 'Great build quality and fast delivery from Enera.',
-        });
-        createdProduct.numReviews = 1;
-        await createdProduct.save();
-      } catch {
-        // Ignore duplicate review conflicts
-      }
-    } else if (item.externalId.startsWith('enera-curated-')) {
-      try {
-        await Review.create({
-          product: createdProduct._id,
-          user: demoUser._id,
-          userName: demoUser.name,
-          rating: 5,
-          title: 'Exceptional quality!',
-          comment: `Really impressed with ${createdProduct.title}. Works seamlessly and looks premium.`,
-        });
-        createdProduct.numReviews = 1;
-        await createdProduct.save();
-      } catch {
-        // Ignore
-      }
-    }
-  }
-
-  const totalProducts = await Product.countDocuments();
+  const { insertedCount, totalProducts } = await syncCatalogFromExternalApi();
   console.log(`Seed complete. Inserted ${insertedCount} new products. Total catalog size: ${totalProducts}`);
   return { insertedCount, totalProducts };
 };

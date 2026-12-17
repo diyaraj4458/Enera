@@ -9,7 +9,8 @@ const executeSeed = async () => {
   try {
     await connectDB();
     const shouldReset = process.argv.includes('--reset');
-    await runSeed({ reset: shouldReset });
+    const resetAccounts = process.argv.includes('--fresh');
+    await runSeed({ reset: shouldReset, resetAccounts });
     await mongoose.connection.close();
     console.log('Database connection closed.');
     process.exit(0);

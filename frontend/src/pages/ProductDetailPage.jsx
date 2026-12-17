@@ -9,6 +9,7 @@ import {
   ShoppingBag,
   Star,
   Truck,
+  Zap,
 } from 'lucide-react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -18,6 +19,7 @@ import { addCartItem } from '../redux/slices/cartSlice';
 import { addWishlistItem, removeWishlistItem } from '../redux/slices/wishlistSlice';
 import api, { getErrorMessage } from '../services/api';
 import { formatCurrency, formatDate } from '../utils/format';
+import { recordRecentlyViewed } from '../utils/recentlyViewed';
 
 const ProductDetailPage = () => {
   const { id } = useParams();
@@ -49,6 +51,7 @@ const ProductDetailPage = () => {
         const { data } = await api.get(`/products/${id}`);
         if (!active) return;
         setProduct(data.product);
+        recordRecentlyViewed(data.product);
         setReviews(data.reviews || []);
         setRelated(data.relatedProducts || []);
         const imgs = data.product?.images?.length
@@ -80,6 +83,20 @@ const ProductDetailPage = () => {
       toast.error(res.payload || 'Failed to add to cart');
     } else {
       toast.success(`Added ${quantity} × "${product.title}" to cart`);
+    }
+  };
+
+  const handleBuyNow = async () => {
+    if (!isAuthenticated) {
+      toast.info('Please sign in to proceed to checkout.');
+      navigate('/login');
+      return;
+    }
+    const res = await dispatch(addCartItem({ productId: product._id, quantity }));
+    if (res.error) {
+      toast.error(res.payload || 'Could not add item to cart');
+    } else {
+      navigate('/checkout');
     }
   };
 
@@ -291,14 +308,24 @@ const ProductDetailPage = () => {
               type="button"
               disabled={outOfStock || updatingId === product._id}
               onClick={handleAddToCart}
-              className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 transition-colors"
+              className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 transition-colors"
             >
               <ShoppingBag className="h-4 w-4" />
               {outOfStock
-                ? 'Currently Out of Stock'
+                ? 'Out of Stock'
                 : updatingId === product._id
-                ? 'Adding to Cart...'
+                ? 'Adding...'
                 : 'Add to Cart'}
+            </button>
+
+            <button
+              type="button"
+              disabled={outOfStock || updatingId === product._id}
+              onClick={handleBuyNow}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-5 py-3.5 text-sm font-bold text-slate-900 shadow-sm hover:bg-amber-300 disabled:bg-slate-200 disabled:text-slate-400 transition-colors"
+            >
+              <Zap className="h-4 w-4" />
+              Buy Now
             </button>
 
             <button

@@ -39,16 +39,6 @@ const LoginPage = () => {
     }
   };
 
-  const fillDemoCredentials = (type) => {
-    if (type === 'admin') {
-      setEmail('admin@enera.com');
-      setPassword('Admin@1234');
-    } else {
-      setEmail('demo@enera.com');
-      setPassword('Demo@1234');
-    }
-  };
-
   return (
     <div className="mx-auto flex min-h-[75vh] max-w-md items-center px-4 py-12">
       <div className="w-full rounded-2xl border border-slate-200 bg-white p-7 shadow-sm sm:p-8">
@@ -117,29 +107,6 @@ const LoginPage = () => {
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
-
-        {/* Portfolio Demo Quick-Fill */}
-        <div className="mt-6 rounded-xl border border-slate-100 bg-slate-50 p-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Quick Demo Accounts
-          </p>
-          <div className="mt-2 flex gap-2">
-            <button
-              type="button"
-              onClick={() => fillDemoCredentials('user')}
-              className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-700 transition-colors"
-            >
-              Demo Shopper
-            </button>
-            <button
-              type="button"
-              onClick={() => fillDemoCredentials('admin')}
-              className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-700 transition-colors"
-            >
-              Admin Demo
-            </button>
-          </div>
-        </div>
 
         <p className="mt-6 text-center text-sm text-slate-500">
           New to Enera?{' '}

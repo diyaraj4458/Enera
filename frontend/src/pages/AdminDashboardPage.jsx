@@ -1,19 +1,30 @@
 import { useEffect, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   BarChart3,
+  ChevronDown,
+  ChevronUp,
+  Database,
   Edit3,
+  Heart,
   IndianRupee,
   Package,
   Plus,
+  RefreshCw,
+  Search,
+  Shield,
+  ShoppingBag,
   ShoppingCart,
   Trash2,
+  TrendingUp,
   Users,
   X,
 } from 'lucide-react';
+import { useSelector } from 'react-redux';
 import { useToast } from '../hooks/useToast';
 import api, { getErrorMessage } from '../services/api';
-import { formatCurrency, formatDate, getOrderStatusBadge } from '../utils/format';
+import { formatCurrency, formatDate, formatDateTime, getOrderStatusBadge } from '../utils/format';
 
 const EMPTY_PRODUCT_FORM = {
   title: '',
@@ -30,13 +41,27 @@ const EMPTY_PRODUCT_FORM = {
 
 const ORDER_STATUSES = ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
 
+const API_ENDPOINTS_TO_TEST = [
+  { label: 'Health Check', method: 'GET', path: '/health' },
+  { label: 'Products Catalog', method: 'GET', path: '/products?limit=4' },
+  { label: 'Product Categories', method: 'GET', path: '/products/categories' },
+  { label: 'AI Recommendations', method: 'GET', path: '/ai/recommendations?limit=4' },
+  { label: 'Admin Dashboard Stats', method: 'GET', path: '/admin/dashboard' },
+  { label: 'Admin Users & Activity', method: 'GET', path: '/admin/users' },
+];
+
 const AdminDashboardPage = () => {
   const toast = useToast();
+  const currentUser = useSelector((state) => state.auth.user);
   const [activeTab, setActiveTab] = useState('overview');
 
   const [statsData, setStatsData] = useState(null);
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [expandedUserId, setExpandedUserId] = useState(null);
+  const [userSearch, setUserSearch] = useState('');
+  const [productSearch, setProductSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
   const [loading, setLoading] = useState(true);
 
@@ -45,16 +70,23 @@ const AdminDashboardPage = () => {
   const [form, setForm] = useState(EMPTY_PRODUCT_FORM);
   const [savingProduct, setSavingProduct] = useState(false);
 
+  const [syncingApi, setSyncingApi] = useState(false);
+  const [lastSyncResult, setLastSyncResult] = useState(null);
+  const [apiTestOutput, setApiTestOutput] = useState(null);
+  const [testingEndpoint, setTestingEndpoint] = useState('');
+
   const loadDashboard = async () => {
     try {
-      const [dashRes, prodRes, ordRes] = await Promise.all([
+      const [dashRes, prodRes, ordRes, usersRes] = await Promise.all([
         api.get('/admin/dashboard'),
         api.get('/products?limit=50&sort=newest'),
         api.get(`/admin/orders?limit=40&status=${orderStatusFilter}`),
+        api.get('/admin/users'),
       ]);
       setStatsData(dashRes.data);
       setProducts(prodRes.data.products || []);
       setOrders(ordRes.data.orders || []);
+      setUsers(usersRes.data.users || []);
     } catch (err) {
       toast.error(getErrorMessage(err, 'Failed to load admin data'));
     } finally {
@@ -157,7 +189,80 @@ const AdminDashboardPage = () => {
     }
   };
 
+  const handleToggleUserRole = async (targetUser) => {
+    const nextRole = targetUser.role === 'admin' ? 'user' : 'admin';
+    if (!window.confirm(`Change ${targetUser.email} role from ${targetUser.role} to ${nextRole}?`)) {
+      return;
+    }
+    try {
+      await api.put(`/admin/users/${targetUser._id}/role`, { role: nextRole });
+      toast.success(`Updated ${targetUser.email} to ${nextRole}`);
+      await loadDashboard();
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'Could not update user role'));
+    }
+  };
+
+  const handleSyncExternalApi = async () => {
+    setSyncingApi(true);
+    try {
+      const { data } = await api.post('/admin/import-external');
+      setLastSyncResult(data);
+      toast.success(data.message);
+      await loadDashboard();
+    } catch (err) {
+      toast.error(getErrorMessage(err, 'External API sync failed'));
+    } finally {
+      setSyncingApi(false);
+    }
+  };
+
+  const handleTestEndpoint = async (ep) => {
+    setTestingEndpoint(ep.path);
+    const start = performance.now();
+    try {
+      const { data, status } = await api.get(ep.path);
+      const ms = Math.round(performance.now() - start);
+      setApiTestOutput({
+        path: `/api${ep.path}`,
+        status,
+        ms,
+        data,
+      });
+    } catch (err) {
+      const ms = Math.round(performance.now() - start);
+      setApiTestOutput({
+        path: `/api${ep.path}`,
+        status: err?.response?.status || 500,
+        ms,
+        error: getErrorMessage(err),
+      });
+    } finally {
+      setTestingEndpoint('');
+    }
+  };
+
   const stats = statsData?.stats || {};
+
+  const filteredUsers = users.filter((u) => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      u.name?.toLowerCase().includes(q) ||
+      u.email?.toLowerCase().includes(q) ||
+      u.role?.toLowerCase().includes(q)
+    );
+  });
+
+  const filteredProducts = products.filter((p) => {
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.title?.toLowerCase().includes(q) ||
+      p.category?.toLowerCase().includes(q) ||
+      p.brand?.toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -165,29 +270,42 @@ const AdminDashboardPage = () => {
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-6">
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-900 sm:text-3xl">
-            Enera Admin Dashboard
+            Enera Admin Command Center
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Manage catalog inventory, process customer orders, and monitor store metrics
+            Full store visibility: accounts, purchases, carts, wishlists, inventory, and API sync
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openAddModal}
-          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors"
-        >
-          <Plus className="h-4 w-4" />
-          Add Product
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={syncingApi}
+            onClick={handleSyncExternalApi}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 disabled:opacity-50 transition-colors"
+          >
+            <RefreshCw className={`h-4 w-4 ${syncingApi ? 'animate-spin' : ''}`} />
+            {syncingApi ? 'Syncing API...' : 'Sync DummyJSON API'}
+          </button>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition-colors"
+          >
+            <Plus className="h-4 w-4" />
+            Add Product
+          </button>
+        </div>
       </div>
 
       {/* Tabs */}
-      <div className="mt-6 flex gap-2 border-b border-slate-200 pb-3">
+      <div className="mt-6 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {[
-          { id: 'overview', label: 'Overview & Stats', icon: BarChart3 },
+          { id: 'overview', label: 'Overview & Analytics', icon: BarChart3 },
+          { id: 'users', label: `Accounts & Purchases (${users.length})`, icon: Users },
           { id: 'products', label: `Products (${products.length})`, icon: Package },
           { id: 'orders', label: `Orders (${orders.length})`, icon: ShoppingCart },
+          { id: 'api', label: 'API & Data Explorer', icon: Database },
         ].map((tab) => {
           const Icon = tab.icon;
           return (
@@ -258,7 +376,24 @@ const AdminDashboardPage = () => {
                 <div className="rounded-2xl border border-slate-200 bg-white p-5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      Catalog Size
+                      Accounts & Activity
+                    </span>
+                    <div className="rounded-lg bg-sky-50 p-2 text-sky-600">
+                      <Users className="h-4 w-4" />
+                    </div>
+                  </div>
+                  <p className="mt-3 font-display text-2xl font-extrabold text-slate-900">
+                    {(stats.totalUsers || 0) + (stats.totalAdmins || 0)}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-400">
+                    {stats.activeCartsCount || 0} active carts • {stats.activeWishlistsCount || 0} wishlists
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Catalog & Reviews
                     </span>
                     <div className="rounded-lg bg-amber-50 p-2 text-amber-600">
                       <Package className="h-4 w-4" />
@@ -268,33 +403,58 @@ const AdminDashboardPage = () => {
                     {stats.totalProducts || 0}
                   </p>
                   <p className="mt-1 text-xs text-slate-400">
-                    {stats.lowStockCount || 0} low stock alerts
+                    {stats.lowStockCount || 0} low stock • {stats.totalReviews || 0} reviews
                   </p>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      Shoppers
-                    </span>
-                    <div className="rounded-lg bg-sky-50 p-2 text-sky-600">
-                      <Users className="h-4 w-4" />
-                    </div>
-                  </div>
-                  <p className="mt-3 font-display text-2xl font-extrabold text-slate-900">
-                    {stats.totalUsers || 0}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-400">Registered customer accounts</p>
                 </div>
               </div>
 
-              {/* Low Stock & Recent Orders */}
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              {/* Top Selling + Low Stock + Recent Orders */}
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                <div className="rounded-2xl border border-slate-200 bg-white p-6">
+                  <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+                    <TrendingUp className="h-5 w-5 text-indigo-600" />
+                    <h2 className="font-display text-base font-bold text-slate-900">
+                      Top Selling Products
+                    </h2>
+                  </div>
+                  <div className="mt-4 space-y-3">
+                    {(statsData?.topSellingProducts || []).length === 0 ? (
+                      <p className="text-sm text-slate-500">No sales recorded yet.</p>
+                    ) : (
+                      statsData.topSellingProducts.map((item) => (
+                        <div
+                          key={item._id || item.title}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 p-3"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <img
+                              src={item.thumbnail}
+                              alt={item.title}
+                              className="h-10 w-10 rounded-lg object-cover bg-slate-100 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-semibold text-slate-900">
+                                {item.title}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                {item.unitsSold} unit{item.unitsSold > 1 ? 's' : ''} sold
+                              </p>
+                            </div>
+                          </div>
+                          <span className="text-xs font-bold text-emerald-600 shrink-0">
+                            {formatCurrency(item.revenue)}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
                 <div className="rounded-2xl border border-slate-200 bg-white p-6">
                   <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
                     <AlertTriangle className="h-5 w-5 text-amber-500" />
                     <h2 className="font-display text-base font-bold text-slate-900">
-                      Low Stock Inventory Alerts
+                      Low Stock Alerts
                     </h2>
                   </div>
                   <div className="mt-4 space-y-3">
@@ -353,9 +513,9 @@ const AdminDashboardPage = () => {
                               {ord.user?.name || 'Customer'} • {formatDate(ord.createdAt)}
                             </p>
                           </div>
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-2">
                             <span
-                              className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${getOrderStatusBadge(
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${getOrderStatusBadge(
                                 ord.orderStatus
                               )}`}
                             >
@@ -374,101 +534,399 @@ const AdminDashboardPage = () => {
             </div>
           )}
 
-          {/* TAB 2: PRODUCTS & INVENTORY */}
-          {activeTab === 'products' && (
-            <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    <tr>
-                      <th className="px-4 py-3.5">Product</th>
-                      <th className="px-4 py-3.5">Category</th>
-                      <th className="px-4 py-3.5">Price</th>
-                      <th className="px-4 py-3.5">Inventory</th>
-                      <th className="px-4 py-3.5 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {products.map((prod) => (
-                      <tr key={prod._id} className="hover:bg-slate-50/60">
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-3">
-                            <img
-                              src={prod.thumbnail}
-                              alt={prod.title}
-                              className="h-11 w-11 rounded-lg object-cover bg-slate-100 shrink-0"
-                            />
-                            <div className="max-w-xs">
-                              <p className="truncate text-xs font-bold text-slate-900">
-                                {prod.title}
-                              </p>
-                              <p className="text-[11px] text-slate-400">{prod.brand}</p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-xs text-slate-600">{prod.category}</td>
-                        <td className="px-4 py-3 text-xs font-semibold text-slate-900">
-                          {formatCurrency(prod.price)}
-                          {prod.discountPercentage > 0 && (
-                            <span className="ml-1.5 text-[11px] text-emerald-600">
-                              (-{prod.discountPercentage}%)
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleQuickStockAdjust(prod, -1)}
-                              className="h-6 w-6 rounded border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100"
-                            >
-                              -
-                            </button>
-                            <span
-                              className={`min-w-8 text-center text-xs font-bold ${
-                                prod.stock <= 5 ? 'text-rose-600' : 'text-slate-900'
+          {/* TAB 2: ACCOUNTS, PURCHASES, CARTS & WISHLISTS */}
+          {activeTab === 'users' && (
+            <div className="mt-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="relative w-full max-w-sm">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Search accounts by name, email, or role..."
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <p className="text-xs text-slate-500">
+                  Click any account row to inspect purchased items, orders, active cart, and wishlist
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                {filteredUsers.length === 0 ? (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+                    No accounts match your search.
+                  </div>
+                ) : (
+                  filteredUsers.map((u) => {
+                    const isExpanded = expandedUserId === u._id;
+                    const isSelf = u._id === currentUser?._id;
+                    return (
+                      <div
+                        key={u._id}
+                        className="overflow-hidden rounded-2xl border border-slate-200 bg-white transition-shadow hover:shadow-sm"
+                      >
+                        {/* Account Summary Header */}
+                        <div
+                          onClick={() => setExpandedUserId(isExpanded ? null : u._id)}
+                          className="flex cursor-pointer flex-wrap items-center justify-between gap-4 p-4 hover:bg-slate-50/70"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className={`flex h-10 w-10 items-center justify-center rounded-xl font-bold text-sm shrink-0 ${
+                                u.role === 'admin'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-indigo-50 text-indigo-700'
                               }`}
                             >
-                              {prod.stock}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleQuickStockAdjust(prod, 1)}
-                              className="h-6 w-6 rounded border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100"
-                            >
-                              +
-                            </button>
+                              {u.name?.charAt(0)?.toUpperCase() || 'U'}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <p className="truncate text-sm font-bold text-slate-900">
+                                  {u.name}
+                                </p>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                    u.role === 'admin'
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  {u.role}
+                                </span>
+                                {isSelf && (
+                                  <span className="text-[10px] font-semibold text-indigo-600">
+                                    (You)
+                                  </span>
+                                )}
+                              </div>
+                              <p className="truncate text-xs text-slate-500">
+                                {u.email} • Joined {formatDate(u.createdAt)}
+                              </p>
+                            </div>
                           </div>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(prod)}
-                              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:border-indigo-300 hover:text-indigo-600"
-                              title="Edit product"
-                            >
-                              <Edit3 className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteProduct(prod)}
-                              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:border-rose-300 hover:text-rose-600"
-                              title="Delete product"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
+
+                          <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-xs">
+                            <div className="text-center">
+                              <p className="text-slate-400">Orders</p>
+                              <p className="font-bold text-slate-900">{u.totalOrders}</p>
+                            </div>
+                            <div className="text-center">
+                              <p className="text-slate-400">Spent</p>
+                              <p className="font-bold text-emerald-600">
+                                {formatCurrency(u.totalSpent)}
+                              </p>
+                            </div>
+                            <div className="text-center">
+                              <p className="text-slate-400">In Cart</p>
+                              <p className="font-bold text-indigo-600">{u.cartItems.length}</p>
+                            </div>
+                            <div className="text-center">
+                              <p className="text-slate-400">Wishlist</p>
+                              <p className="font-bold text-rose-600">{u.wishlistItems.length}</p>
+                            </div>
+
+                            {!isSelf && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleToggleUserRole(u);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+                              >
+                                <Shield className="h-3.5 w-3.5" />
+                                {u.role === 'admin' ? 'Make User' : 'Make Admin'}
+                              </button>
+                            )}
+
+                            {isExpanded ? (
+                              <ChevronUp className="h-4 w-4 text-slate-400" />
+                            ) : (
+                              <ChevronDown className="h-4 w-4 text-slate-400" />
+                            )}
                           </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                        </div>
+
+                        {/* Expanded Customer Intelligence Drawer */}
+                        {isExpanded && (
+                          <div className="border-t border-slate-100 bg-slate-50/70 p-5 space-y-6">
+                            <div className="grid grid-cols-1 gap-4 md:grid-cols-3 text-xs">
+                              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                                <p className="font-semibold uppercase tracking-wider text-slate-400">
+                                  Contact & Address
+                                </p>
+                                <p className="mt-2 font-semibold text-slate-900">
+                                  Phone: {u.phone || 'Not provided'}
+                                </p>
+                                <p className="mt-1 text-slate-600">
+                                  {u.address?.street
+                                    ? `${u.address.street}, ${u.address.city}, ${u.address.state} ${u.address.postalCode}, ${u.address.country}`
+                                    : 'No shipping address saved yet'}
+                                </p>
+                              </div>
+
+                              {/* Current Cart */}
+                              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                                <div className="flex items-center justify-between">
+                                  <p className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider text-indigo-600">
+                                    <ShoppingBag className="h-3.5 w-3.5" />
+                                    Current Cart ({u.cartItems.length})
+                                  </p>
+                                  {u.cartSubtotal > 0 && (
+                                    <span className="font-bold text-slate-900">
+                                      {formatCurrency(u.cartSubtotal)}
+                                    </span>
+                                  )}
+                                </div>
+                                {u.cartItems.length === 0 ? (
+                                  <p className="mt-2 text-slate-400">Cart is empty</p>
+                                ) : (
+                                  <ul className="mt-2 space-y-1.5 max-h-28 overflow-y-auto">
+                                    {u.cartItems.map((ci) => (
+                                      <li
+                                        key={ci.productId}
+                                        className="flex justify-between gap-2 text-slate-700"
+                                      >
+                                        <span className="truncate">
+                                          {ci.quantity}× {ci.title}
+                                        </span>
+                                        <span className="font-semibold shrink-0">
+                                          {formatCurrency(ci.price * ci.quantity)}
+                                        </span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+
+                              {/* Current Wishlist */}
+                              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                                <p className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider text-rose-600">
+                                  <Heart className="h-3.5 w-3.5" />
+                                  Saved Wishlist ({u.wishlistItems.length})
+                                </p>
+                                {u.wishlistItems.length === 0 ? (
+                                  <p className="mt-2 text-slate-400">Wishlist is empty</p>
+                                ) : (
+                                  <ul className="mt-2 space-y-1.5 max-h-28 overflow-y-auto">
+                                    {u.wishlistItems.map((wi) => (
+                                      <li
+                                        key={wi._id}
+                                        className="flex justify-between gap-2 text-slate-700"
+                                      >
+                                        <span className="truncate">{wi.title}</span>
+                                        <span className="font-semibold shrink-0">
+                                          {formatCurrency(wi.price)}
+                                        </span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Purchased Products + Orders List */}
+                            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                                  What They Purchased ({u.purchasedItems.length} unique products)
+                                </p>
+                                {u.purchasedItems.length === 0 ? (
+                                  <p className="mt-2 text-xs text-slate-400">
+                                    No completed/active purchases yet.
+                                  </p>
+                                ) : (
+                                  <div className="mt-3 space-y-2 max-h-52 overflow-y-auto">
+                                    {u.purchasedItems.map((pi, idx) => (
+                                      <div
+                                        key={idx}
+                                        className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 p-2"
+                                      >
+                                        <div className="flex items-center gap-2.5 min-w-0">
+                                          <img
+                                            src={pi.thumbnail}
+                                            alt={pi.title}
+                                            className="h-9 w-9 rounded-lg object-cover bg-slate-100 shrink-0"
+                                          />
+                                          <div className="min-w-0">
+                                            <p className="truncate text-xs font-semibold text-slate-900">
+                                              {pi.title}
+                                            </p>
+                                            <p className="text-[11px] text-slate-500">
+                                              Total Qty: {pi.totalQty}
+                                            </p>
+                                          </div>
+                                        </div>
+                                        <span className="text-xs font-bold text-slate-900 shrink-0">
+                                          {formatCurrency(pi.totalSpent)}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                                  Order History ({u.orders.length})
+                                </p>
+                                {u.orders.length === 0 ? (
+                                  <p className="mt-2 text-xs text-slate-400">No orders placed yet.</p>
+                                ) : (
+                                  <div className="mt-3 space-y-2 max-h-52 overflow-y-auto">
+                                    {u.orders.map((ord) => (
+                                      <div
+                                        key={ord._id}
+                                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 p-2.5 text-xs"
+                                      >
+                                        <div>
+                                          <p className="font-bold text-slate-900">
+                                            {ord.orderNumber}
+                                          </p>
+                                          <p className="text-[11px] text-slate-500">
+                                            {formatDateTime(ord.createdAt)} •{' '}
+                                            {ord.paymentMethod === 'TEST_CARD' ? 'Test Card' : 'COD'}
+                                          </p>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                          <span
+                                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${getOrderStatusBadge(
+                                              ord.orderStatus
+                                            )}`}
+                                          >
+                                            {ord.orderStatus}
+                                          </span>
+                                          <span className="font-bold text-slate-900">
+                                            {formatCurrency(ord.totalPrice)}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
           )}
 
-          {/* TAB 3: ORDERS */}
+          {/* TAB 3: PRODUCTS & INVENTORY */}
+          {activeTab === 'products' && (
+            <div className="mt-6 space-y-4">
+              <div className="relative max-w-sm">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={productSearch}
+                  onChange={(e) => setProductSearch(e.target.value)}
+                  placeholder="Search catalog products..."
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3.5">Product</th>
+                        <th className="px-4 py-3.5">Category</th>
+                        <th className="px-4 py-3.5">Price</th>
+                        <th className="px-4 py-3.5">Inventory</th>
+                        <th className="px-4 py-3.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredProducts.map((prod) => (
+                        <tr key={prod._id} className="hover:bg-slate-50/60">
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={prod.thumbnail}
+                                alt={prod.title}
+                                className="h-11 w-11 rounded-lg object-cover bg-slate-100 shrink-0"
+                              />
+                              <div className="max-w-xs">
+                                <p className="truncate text-xs font-bold text-slate-900">
+                                  {prod.title}
+                                </p>
+                                <p className="text-[11px] text-slate-400">{prod.brand}</p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-600">{prod.category}</td>
+                          <td className="px-4 py-3 text-xs font-semibold text-slate-900">
+                            {formatCurrency(prod.price)}
+                            {prod.discountPercentage > 0 && (
+                              <span className="ml-1.5 text-[11px] text-emerald-600">
+                                (-{prod.discountPercentage}%)
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStockAdjust(prod, -1)}
+                                className="h-6 w-6 rounded border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                              >
+                                -
+                              </button>
+                              <span
+                                className={`min-w-8 text-center text-xs font-bold ${
+                                  prod.stock <= 5 ? 'text-rose-600' : 'text-slate-900'
+                                }`}
+                              >
+                                {prod.stock}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleQuickStockAdjust(prod, 1)}
+                                className="h-6 w-6 rounded border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(prod)}
+                                className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:border-indigo-300 hover:text-indigo-600"
+                                title="Edit product"
+                              >
+                                <Edit3 className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteProduct(prod)}
+                                className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:border-rose-300 hover:text-rose-600"
+                                title="Delete product"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: ORDERS */}
           {activeTab === 'orders' && (
             <div className="mt-6 space-y-4">
               <div className="flex flex-wrap items-center gap-2">
@@ -495,6 +953,7 @@ const AdminDashboardPage = () => {
                       <tr>
                         <th className="px-4 py-3.5">Order ID</th>
                         <th className="px-4 py-3.5">Customer</th>
+                        <th className="px-4 py-3.5">Items Purchased</th>
                         <th className="px-4 py-3.5">Date</th>
                         <th className="px-4 py-3.5">Payment</th>
                         <th className="px-4 py-3.5">Total</th>
@@ -504,7 +963,7 @@ const AdminDashboardPage = () => {
                     <tbody className="divide-y divide-slate-100">
                       {orders.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-500">
+                          <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-500">
                             No orders found for this filter.
                           </td>
                         </tr>
@@ -519,6 +978,11 @@ const AdminDashboardPage = () => {
                                 {ord.user?.name || ord.shippingAddress?.fullName}
                               </p>
                               <p className="text-[11px] text-slate-400">{ord.user?.email}</p>
+                            </td>
+                            <td className="px-4 py-3 text-xs text-slate-600 max-w-xs">
+                              <p className="truncate">
+                                {(ord.items || []).map((i) => `${i.quantity}× ${i.title}`).join(', ')}
+                              </p>
                             </td>
                             <td className="px-4 py-3 text-xs text-slate-500">
                               {formatDate(ord.createdAt)}
@@ -549,6 +1013,103 @@ const AdminDashboardPage = () => {
                       )}
                     </tbody>
                   </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: API & DATA EXPLORER (FOR LEARNING) */}
+          {activeTab === 'api' && (
+            <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <div className="lg:col-span-5 space-y-5">
+                {/* External API Sync Card */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+                  <div className="flex items-center gap-2">
+                    <RefreshCw className="h-5 w-5 text-indigo-600" />
+                    <h2 className="font-display text-base font-bold text-slate-900">
+                      External Product API Sync (DummyJSON)
+                    </h2>
+                  </div>
+                  <p className="text-xs leading-relaxed text-slate-500">
+                    Fetches live products from <code className="rounded bg-slate-100 px-1 py-0.5">https://dummyjson.com/products</code> through the Express backend, normalizes categories & INR pricing, and upserts missing items into MongoDB.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={syncingApi}
+                    onClick={handleSyncExternalApi}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:bg-indigo-400"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${syncingApi ? 'animate-spin' : ''}`} />
+                    {syncingApi ? 'Fetching & Syncing...' : 'Run Live DummyJSON Sync Now'}
+                  </button>
+
+                  {lastSyncResult && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-800 space-y-1">
+                      <p className="font-bold">{lastSyncResult.message}</p>
+                      <p>
+                        Fetched from API: {lastSyncResult.externalFetchedCount} • Total in MongoDB:{' '}
+                        {lastSyncResult.totalProducts}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Live Endpoint Tester */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Activity className="h-5 w-5 text-emerald-600" />
+                    <h2 className="font-display text-base font-bold text-slate-900">
+                      Live REST API Endpoint Tester
+                    </h2>
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Click any endpoint to execute a live Axios request with your HTTP-only JWT cookie and inspect the JSON response.
+                  </p>
+                  <div className="space-y-2 pt-1">
+                    {API_ENDPOINTS_TO_TEST.map((ep) => (
+                      <button
+                        key={ep.path}
+                        type="button"
+                        disabled={testingEndpoint === ep.path}
+                        onClick={() => handleTestEndpoint(ep)}
+                        className="flex w-full items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 text-left text-xs hover:border-indigo-300 hover:bg-indigo-50/40 transition-colors"
+                      >
+                        <div>
+                          <span className="mr-2 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                            {ep.method}
+                          </span>
+                          <span className="font-semibold text-slate-900">{ep.label}</span>
+                          <span className="ml-2 font-mono text-[11px] text-slate-400">
+                            /api{ep.path}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-semibold text-indigo-600">
+                          {testingEndpoint === ep.path ? 'Running...' : 'Test'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* JSON Response Inspector */}
+              <div className="lg:col-span-7">
+                <div className="h-full rounded-2xl border border-slate-200 bg-slate-900 p-5 text-slate-100 flex flex-col">
+                  <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                    <span className="font-mono text-xs font-semibold text-amber-300">
+                      {apiTestOutput ? apiTestOutput.path : 'JSON Response Inspector'}
+                    </span>
+                    {apiTestOutput && (
+                      <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 font-mono text-[11px] text-emerald-300">
+                        HTTP {apiTestOutput.status} • {apiTestOutput.ms}ms
+                      </span>
+                    )}
+                  </div>
+                  <pre className="mt-4 flex-1 max-h-[540px] overflow-auto font-mono text-xs leading-relaxed text-slate-300">
+                    {apiTestOutput
+                      ? JSON.stringify(apiTestOutput.data || apiTestOutput.error, null, 2)
+                      : '// Select an endpoint on the left to inspect its live JSON payload and response time.'}
+                  </pre>
                 </div>
               </div>
             </div>
@@ -616,7 +1177,7 @@ const AdminDashboardPage = () => {
                     required
                     value={form.price}
                     onChange={(e) => setForm({ ...form, price: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div>
@@ -627,7 +1188,7 @@ const AdminDashboardPage = () => {
                     max="95"
                     value={form.discountPercentage}
                     onChange={(e) => setForm({ ...form, discountPercentage: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div>
@@ -638,7 +1199,7 @@ const AdminDashboardPage = () => {
                     required
                     value={form.stock}
                     onChange={(e) => setForm({ ...form, stock: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
                   />
                 </div>
               </div>

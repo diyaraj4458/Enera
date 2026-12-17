@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Heart,
   Minus,
   Plus,
   ShieldCheck,
@@ -11,6 +12,7 @@ import { Link } from 'react-router-dom';
 import EmptyState from '../components/EmptyState';
 import { useToast } from '../hooks/useToast';
 import { removeCartItem, updateCartQty } from '../redux/slices/cartSlice';
+import { addWishlistItem } from '../redux/slices/wishlistSlice';
 import { formatCurrency } from '../utils/format';
 
 const CartPage = () => {
@@ -32,6 +34,16 @@ const CartPage = () => {
     if (!res.error) {
       toast.info(`Removed "${title}" from cart`);
     }
+  };
+
+  const handleSaveToWishlist = async (productId, title) => {
+    const wishRes = await dispatch(addWishlistItem(productId));
+    if (wishRes.error) {
+      toast.error(wishRes.payload || 'Could not save to wishlist');
+      return;
+    }
+    await dispatch(removeCartItem(productId));
+    toast.success(`Saved "${title}" to your wishlist`);
   };
 
   if (!isAuthenticated) {
@@ -168,8 +180,20 @@ const CartPage = () => {
                     <button
                       type="button"
                       disabled={isBusy}
+                      onClick={() => handleSaveToWishlist(prod._id, prod.title)}
+                      className="rounded-xl p-2 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 transition-colors"
+                      title="Save to Wishlist"
+                      aria-label="Save to Wishlist"
+                    >
+                      <Heart className="h-4 w-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isBusy}
                       onClick={() => handleRemove(prod._id, prod.title)}
                       className="rounded-xl p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                      title="Remove item"
                       aria-label="Remove item"
                     >
                       <Trash2 className="h-4 w-4" />

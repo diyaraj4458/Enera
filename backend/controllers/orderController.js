@@ -149,3 +149,40 @@ export const getOrderById = asyncHandler(async (req, res) => {
     order,
   });
 });
+
+export const cancelOrder = asyncHandler(async (req, res) => {
+  const order = await Order.findById(req.params.id);
+
+  if (!order) {
+    throw new ApiError(404, 'Order not found.');
+  }
+
+  const isOwner = order.user.toString() === req.user._id.toString();
+  const isAdmin = req.user.role === 'admin';
+  if (!isOwner && !isAdmin) {
+    throw new ApiError(403, 'You are not authorized to cancel this order.');
+  }
+
+  if (!['Pending', 'Processing'].includes(order.orderStatus)) {
+    throw new ApiError(
+      400,
+      `Cannot cancel an order that is already ${order.orderStatus}.`
+    );
+  }
+
+  // Restore product stock
+  for (const item of order.items) {
+    await Product.findByIdAndUpdate(item.product, {
+      $inc: { stock: item.quantity },
+    });
+  }
+
+  order.orderStatus = 'Cancelled';
+  await order.save();
+
+  res.status(200).json({
+    success: true,
+    message: `Order ${order.orderNumber} has been cancelled and stock restored.`,
+    order,
+  });
+});
